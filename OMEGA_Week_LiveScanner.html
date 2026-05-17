@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>OMEGA Week 2026 — Live Check-In</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jsQR/1.4.0/jsQR.min.js"></script>
+<style>
+  :root {
+    --yellow: #FFE600;
+    --black: #0A0A0A;
+    --white: #FFFFFF;
+    --success: #00C853;
+    --danger: #FF3B30;
+    --warn: #FF9500;
+    --mid: #888;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: var(--black); font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; color: var(--white); }
+
+  /* ── SETUP SCREEN ── */
+  #setup-screen {
+    position: fixed; inset: 0; background: var(--black);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 32px; z-index: 1000; text-align: center;
+  }
+  #setup-screen.hidden { display: none; }
+  #setup-screen .s-logo { font-size: 11px; font-weight: 800; letter-spacing: 0.2em; color: var(--yellow); margin-bottom: 32px; }
+  #setup-screen h2 { font-size: 22px; font-weight: 900; margin-bottom: 8px; }
+  #setup-screen p { font-size: 13px; color: #aaa; line-height: 1.6; margin-bottom: 24px; }
+  #setup-screen input {
+    width: 100%; padding: 14px; background: #1a1a1a; border: 1px solid #333;
+    border-radius: 4px; color: white; font-size: 13px; outline: none; margin-bottom: 12px;
+  }
+  #setup-screen input:focus { border-color: var(--yellow); }
+  #setup-screen input::placeholder { color: #555; }
+  .setup-btn {
+    width: 100%; padding: 14px; background: var(--yellow); color: var(--black);
+    font-size: 14px; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase;
+    border: none; border-radius: 4px; cursor: pointer; margin-bottom: 8px;
+  }
+  .setup-note { font-size: 11px; color: #555; margin-top: 8px; line-height: 1.5; }
+  #connection-status { font-size: 12px; margin-top: 12px; padding: 8px 14px; border-radius: 3px; display: none; }
+  #connection-status.ok { background: rgba(0,200,83,0.15); color: var(--success); border: 1px solid var(--success); display: block; }
+  #connection-status.err { background: rgba(255,59,48,0.15); color: var(--danger); border: 1px solid var(--danger); display: block; }
+  #connection-status.loading { background: rgba(255,230,0,0.1); color: var(--yellow); border: 1px solid var(--yellow); display: block; }
+
+  /* ── HEADER ── */
+  #header {
+    background: var(--yellow); color: var(--black);
+    padding: 12px 16px; display: flex; align-items: center;
+    justify-content: space-between; position: sticky; top: 0; z-index: 100;
+  }
+  #header .logo { font-size: 11px; font-weight: 900; letter-spacing: 0.15em; text-transform: uppercase; }
+  #header .subtitle { font-size: 9px; font-weight: 600; letter-spacing: 0.1em; opacity: 0.6; }
+  #header .stats { text-align: right; font-size: 10px; font-weight: 700; }
+  #header .stats .live-dot {
+    display: inline-block; width: 7px; height: 7px; background: #00C853;
+    border-radius: 50%; margin-right: 4px; animation: pulse 1.5s infinite;
+  }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+  /* ── TABS ── */
+  #tabs {
+    display: flex; background: #111; border-bottom: 1px solid #1a1a1a;
+    overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none;
+  }
+  #tabs::-webkit-scrollbar { display: none; }
+  .tab {
+    flex: none; padding: 10px 14px; font-size: 11px; font-weight: 700;
+    letter-spacing: 0.08em; text-transform: uppercase; color: var(--mid);
+    cursor: pointer; border-bottom: 3px solid transparent; white-space: nowrap;
+  }
+  .tab.active { color: var(--yellow); border-bottom-color: var(--yellow); }
+  .tab .badge {
+    display: inline-block; margin-left: 5px; background: #222; color: #888;
+    border-radius: 10px; padding: 1px 6px; font-size: 9px; font-weight: 700;
+  }
+  .tab.active .badge { background: var(--yellow); color: var(--black); }
+
+  /* ── SCAN SECTION ── */
+  #scan-section { padding: 14px 16px; background: #111; border-bottom: 1px solid #1a1a1a; }
+  #scan-btn {
+    width: 100%; padding: 13px; background: var(--yellow); color: var(--black);
+    font-size: 13px; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase;
+    border: none; border-radius: 4px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+  }
+  #scan-btn:active { opacity: 0.85; }
+  #scan-btn.scanning { background: #222; color: var(--yellow); border: 1px solid var(--yellow); }
+
+  #camera-wrap { display: none; margin-top: 12px; border-radius: 6px; overflow: hidden; position: relative; background: #000; }
+  #camera-wrap.active { display: block; }
+  #video { width: 100%; display: block; }
+  #canvas { display: none; }
+  .scan-overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+  .scan-frame { width: 190px; height: 190px; position: relative; }
+  .scan-frame::before,.scan-frame::after,.scan-frame>span::before,.scan-frame>span::after {
+    content:''; position:absolute; width:28px; height:28px; border-color:var(--yellow); border-style:solid;
+  }
+  .scan-frame::before{top:0;left:0;border-width:3px 0 0 3px}
+  .scan-frame::after{top:0;right:0;border-width:3px 3px 0 0}
+  .scan-frame>span::before{bottom:0;left:0;border-width:0 0 3px 3px}
+  .scan-frame>span::after{bottom:0;right:0;border-width:0 3px 3px 0}
+  .scan-hint { position:absolute;bottom:10px;left:0;right:0;text-align:center;font-size:11px;color:rgba(255,255,255,0.7);font-weight:600; }
+  #close-cam { position:absolute;top:8px;right:8px;background:rgba(0,0,0,0.7);color:white;border:1px solid rgba(255,255,255,0.3);border-radius:20px;padding:4px 10px;font-size:11px;font-weight:700;cursor:pointer;z-index:10; }
+
+  /* ── TOAST ── */
+  #toast { display:none; margin-top:12px; border-radius:6px; padding:14px 16px; animation:fadeIn 0.2s ease; }
+  @keyframes fadeIn { from{opacity:0;transform:translateY(-6px)} to{opacity:1;transform:translateY(0)} }
+  #toast.success { background:rgba(0,200,83,0.12); border:1px solid var(--success); }
+  #toast.error   { background:rgba(255,59,48,0.12); border:1px solid var(--danger); }
+  #toast.already { background:rgba(255,149,0,0.12); border:1px solid var(--warn); }
+  #toast.loading { background:rgba(255,230,0,0.08); border:1px solid #333; }
+  #toast .t-status { font-size:10px; font-weight:800; letter-spacing:0.12em; text-transform:uppercase; margin-bottom:6px; }
+  #toast.success .t-status { color:var(--success); }
+  #toast.error   .t-status { color:var(--danger); }
+  #toast.already .t-status { color:var(--warn); }
+  #toast.loading .t-status { color:#aaa; }
+  #toast .t-name    { font-size:20px; font-weight:800; line-height:1.1; }
+  #toast .t-company { font-size:13px; color:#aaa; margin-top:2px; }
+  #toast .t-session { font-size:11px; font-weight:700; margin-top:8px; padding:3px 8px; background:rgba(255,255,255,0.06); border-radius:3px; display:inline-block; letter-spacing:0.04em; }
+
+  /* ── SEARCH ── */
+  #search-bar { padding: 10px 16px; background: #111; border-bottom: 1px solid #1a1a1a; }
+  #search-input {
+    width: 100%; padding: 9px 12px; background: #1a1a1a; border: 1px solid #2a2a2a;
+    border-radius: 4px; color: white; font-size: 14px; outline: none;
+  }
+  #search-input:focus { border-color: #444; }
+  #search-input::placeholder { color: #555; }
+
+  /* ── GUEST LIST ── */
+  #guest-list { overflow-y: auto; }
+  .guest-row {
+    display: flex; align-items: center; padding: 11px 16px;
+    border-bottom: 1px solid #111; cursor: pointer; gap: 12px; transition: background 0.1s;
+  }
+  .guest-row:active { background: #1a1a1a; }
+  .guest-row.checked { opacity: 0.45; }
+  .guest-row.checked .guest-check { background: var(--success); border-color: var(--success); color: white; }
+  .guest-num { font-size: 10px; font-weight: 700; color: #333; width: 20px; flex-shrink: 0; text-align: right; }
+  .guest-info { flex: 1; min-width: 0; }
+  .guest-name { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .guest-company { font-size: 11px; color: #666; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+  .guest-time { font-size: 9px; color: var(--success); margin-top: 2px; }
+  .guest-check {
+    width: 26px; height: 26px; border-radius: 50%; border: 2px solid #2a2a2a;
+    flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 13px;
+  }
+  .empty-state { padding: 48px 20px; text-align: center; color: #333; font-size: 13px; }
+
+  /* ── MODAL ── */
+  #modal-overlay {
+    display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.88);
+    z-index: 500; align-items: flex-end;
+  }
+  #modal-overlay.open { display: flex; }
+  #modal {
+    background: #141414; width: 100%; border-radius: 14px 14px 0 0;
+    padding: 20px; border-top: 3px solid var(--yellow); animation: slideUp 0.2s ease;
+  }
+  @keyframes slideUp { from{transform:translateY(100%)} to{transform:translateY(0)} }
+  #modal .m-label { font-size: 10px; font-weight: 800; letter-spacing: 0.15em; text-transform: uppercase; color: var(--yellow); margin-bottom: 12px; }
+  #modal .m-name { font-size: 22px; font-weight: 800; line-height: 1.15; }
+  #modal .m-company { font-size: 14px; color: #aaa; margin-top: 3px; }
+  #modal .m-title { font-size: 12px; color: #555; margin-top: 2px; }
+  #modal .m-session { font-size: 11px; color: #777; margin-top: 8px; font-weight: 600; letter-spacing: 0.04em; }
+  #modal .m-id { font-size: 10px; color: #333; margin-top: 4px; font-family: monospace; }
+  .modal-btns { display: flex; gap: 10px; margin-top: 18px; }
+  .btn-confirm { flex: 1; padding: 13px; background: var(--yellow); color: var(--black); font-size: 13px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; border: none; border-radius: 4px; cursor: pointer; }
+  .btn-confirm.undo { background: #222; color: #777; }
+  .btn-cancel { padding: 13px 18px; background: #1a1a1a; color: #666; font-size: 13px; font-weight: 700; border: 1px solid #2a2a2a; border-radius: 4px; cursor: pointer; }
+
+  /* ── OFFLINE BANNER ── */
+  #offline-banner {
+    display: none; background: var(--danger); color: white;
+    text-align: center; padding: 8px; font-size: 11px; font-weight: 700; letter-spacing: 0.08em;
+  }
+  #offline-banner.show { display: block; }
+
+  /* ── SPINNER ── */
+  .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid #333; border-top-color: var(--yellow); border-radius: 50%; animation: spin 0.7s linear infinite; vertical-align: middle; margin-right: 6px; }
+  @keyframes spin { to{transform:rotate(360deg)} }
+</style>
+</head>
+<body>
+
+<!-- ── SETUP SCREEN ── -->
+<div id="setup-screen">
+  <div class="s-logo">OMEGA WEEK 2026</div>
+  <h2>Connect to Live Tracker</h2>
+  <p>Paste your Google Apps Script Web App URL below.<br>This links the scanner to the live Google Sheet.</p>
+  <input type="url" id="script-url-input" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off" autocorrect="off" spellcheck="false">
+  <input type="text" id="device-name-input" placeholder="Device name (e.g. Gate 1, Kenny's iPad)" autocomplete="off">
+  <button class="setup-btn" onclick="testConnection()">Test Connection</button>
+  <div id="connection-status"></div>
+  <p class="setup-note">The URL only needs to be entered once — it's saved on this device.<br>Don't have the URL yet? See setup instructions in the Apps Script file.</p>
+</div>
+
+<!-- ── OFFLINE BANNER ── -->
+<div id="offline-banner">⚠ OFFLINE — Check-ins are queued and will sync when connection returns</div>
+
+<!-- ── HEADER ── -->
+<div id="header">
+  <div>
+    <div class="logo">OMEGA Week 2026</div>
+    <div class="subtitle">Live Check-In · <span id="device-label">–</span></div>
+  </div>
+  <div class="stats">
+    <span><span class="live-dot"></span>LIVE</span><br>
+    <span id="hdr-count" style="font-size:12px;">–</span>
+  </div>
+</div>
+
+<!-- ── TABS ── -->
+<div id="tabs"></div>
+
+<!-- ── SCAN SECTION ── -->
+<div id="scan-section">
+  <button id="scan-btn" onclick="toggleCamera()">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3M17 17h3v3M14 20h3"/></svg>
+    Scan QR Code
+  </button>
+  <div id="camera-wrap">
+    <video id="video" playsinline autoplay muted></video>
+    <canvas id="canvas"></canvas>
+    <div class="scan-overlay"><div class="scan-frame"><span></span></div></div>
+    <div class="scan-hint">Point at guest QR code</div>
+    <button id="close-cam" onclick="closeCamera()">✕</button>
+  </div>
+  <div id="toast"></div>
+</div>
+
+<!-- ── SEARCH ── -->
+<div id="search-bar">
+  <input type="search" id="search-input" placeholder="Search name or company…" oninput="filterList(this.value)" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+</div>
+
+<!-- ── GUEST LIST ── -->
+<div id="guest-list"></div>
+
+<!-- ── MODAL ── -->
+<div id="modal-overlay" onclick="closeModal(event)">
+  <div id="modal">
+    <div class="m-label">Guest Details</div>
+    <div class="m-name" id="m-name"></div>
+    <div class="m-company" id="m-company"></div>
+    <div class="m-title" id="m-title"></div>
+    <div class="m-session" id="m-session"></div>
+    <div class="m-id" id="m-id"></div>
+    <div class="modal-btns">
+      <button class="btn-confirm" id="m-btn" onclick="confirmModal()"></button>
+      <button class="btn-cancel" onclick="closeModal()">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════
+// LOCAL GUEST CACHE — all 238 guests for offline list
+// ═══════════════════════════════════════════════════════
+const LOCAL_GUESTS = {"19 May":[{"id":"19-1","num":1,"name":"Duncan Tan","company":"www.gbaglobal.com","title":"Head of Business development","session":"19 May — Automation Forum Session A"},{"id":"19-3","num":3,"name":"Denny Seow","company":"GXO","title":"APAC Pricing and Solution Senior Manager","session":"19 May — Automation Forum Session A"},{"id":"19-4","num":4,"name":"Lim Cheng Chua","company":"Federal Shipping & Forwarding Agency Sdn Bhd","title":"General Manager","session":"19 May — Automation Forum Session A"},{"id":"19-5","num":5,"name":"Samantha Lee","company":"Oxic Motorsport Sdn Bhd","title":"Business Development Manager","session":"19 May — Automation Forum Session A"},{"id":"19-7","num":7,"name":"Kishen Raj","company":"Unilever","title":"Senior Logistics Manager","session":"19 May — Automation Forum Session A"},{"id":"19-8","num":8,"name":"LIM CHOON WENG","company":"FIAMMA LOGISTICS SDN BHD","title":"GM","session":"19 May — Automation Forum Session A"},{"id":"19-9","num":9,"name":"Daniel","company":"Fiamma Logistics Sdn Bhd","title":"Senior operations manager","session":"19 May — Automation Forum Session A"},{"id":"19-10","num":10,"name":"Winston chin","company":"Fiamma logistics Sdn bhd","title":"Warehouse manager","session":"19 May — Automation Forum Session A"},{"id":"19-11","num":11,"name":"Hariz Henry","company":"EFL Malaysia","title":"Consultant","session":"19 May — Automation Forum Session A"},{"id":"19-12","num":12,"name":"CHONG LEE SIANG","company":"LamSoon Edible Oils Sdn. Bhd.","title":"Senior Warehouse Executive","session":"19 May — Automation Forum Session A"},{"id":"19-13","num":13,"name":"Thong Jia Ding","company":"Meson Logistics Sdn Bhd","title":"Country Sales Manager","session":"19 May — Automation Forum Session A"},{"id":"19-14","num":14,"name":"neoh kah wai","company":"trivental sdn bhd","title":"Owner","session":"19 May — Automation Forum Session A"},{"id":"19-15","num":15,"name":"Bernard","company":"Flonix Enteprise Sdn Bhd","title":"General Manager","session":"19 May — Automation Forum Session A"},{"id":"19-16","num":16,"name":"Chan Yen Siang","company":"Yeos Malaysia","title":"Group Director Supply Chain","session":"19 May — Automation Forum Session A"},{"id":"19-17","num":17,"name":"Goh Joo Hee","company":"Syspex Mechatronic (M) Sdn Bhd","title":"Operation Manager","session":"19 May — Automation Forum Session A"},{"id":"19-18","num":18,"name":"Bernard Hor","company":"FMX","title":"Head of IT","session":"19 May — Automation Forum Session A"},{"id":"19-19","num":19,"name":"Abdullah Karim","company":"Masaki","title":"Co founder","session":"19 May — Automation Forum Session A"},{"id":"19-20","num":20,"name":"Zanil Hairiz","company":"CJ Century Logistics","title":"Director","session":"19 May — Automation Forum Session A"},{"id":"19-22","num":22,"name":"Simon Wong","company":"Amazen Business Consultancy","title":"Director","session":"19 May — Automation Forum Session A"},{"id":"19-23","num":23,"name":"Samantha Leong","company":"Power Star","title":"Operation","session":"19 May — Automation Forum Session A"},{"id":"19-24","num":24,"name":"Eric Foong","company":"Rapid Group","title":"Marketing Executive","session":"19 May — Automation Forum Session A"},{"id":"19-25","num":25,"name":"Lim Wei Kit","company":"DSV Solutions Sdn. Bhd.","title":"Head of Solution Design & Automation","session":"19 May — Automation Forum Session A"},{"id":"19-26","num":26,"name":"Ernest Eng","company":"DSV Solutions Sdn. Bhd.","title":"Solution Design Manager","session":"19 May — Automation Forum Session A"},{"id":"19-27","num":27,"name":"Amy Tan","company":"Sunway Winstar Sdn Bhd","title":"Head of Warehouse & Logistics & Digitalisation","session":"19 May — Automation Forum Session A"},{"id":"19-28","num":28,"name":"Barry Chiu","company":"Cocorush Sdn Bhd","title":"Director","session":"19 May — Automation Forum Session A"},{"id":"19-30","num":30,"name":"Siew Wei Yee","company":"Etika Sdn Bhd","title":"Logistics Senior Manager","session":"19 May — Automation Forum Session A"},{"id":"19-31","num":31,"name":"Muhammad Azreen","company":"Etika Sdn Bhd","title":"Logistics Senior Executive","session":"19 May — Automation Forum Session A"},{"id":"19-33","num":33,"name":"Prasaanth Chandran","company":"The Core Chapter Sdn bhd","title":"Director","session":"19 May — Automation Forum Session A"},{"id":"19-34","num":34,"name":"Helen Lim","company":"Stream Enterprise Holdings Sdn Bhd","title":"Head of Supply Chain","session":"19 May — Automation Forum Session A"},{"id":"19-35","num":35,"name":"Lim Siang Mun","company":"Frostbyte Logistics Sdn Bhd","title":"Managing Director","session":"19 May — Automation Forum Session A"},{"id":"19-36","num":36,"name":"Marcus Lim","company":"Frostbyte Logistics","title":"Manager","session":"19 May — Automation Forum Session A"},{"id":"19-37","num":37,"name":"Henry Tong","company":"Printcious","title":"CTO / Co-founder","session":"19 May — Automation Forum Session A"},{"id":"19-38","num":38,"name":"Eric Ng Eng Chong","company":"GLOBAL TRACK LINES (M) SDN BHD","title":"Sales director","session":"19 May — Automation Forum Session A"},{"id":"19-39","num":39,"name":"Jason sim","company":"Secret recipe manufacturing","title":"Warehouse manager","session":"19 May — Automation Forum Session A"},{"id":"19-40","num":40,"name":"Alex Chee","company":"SnT Global Logistics","title":"Senior BD Manager","session":"19 May — Automation Forum Session A"},{"id":"19-41","num":41,"name":"Tan Siew Lee","company":"Rurutiki Sdn Bhd","title":"Executive Director","session":"19 May — Automation Forum Session A"},{"id":"19-42","num":42,"name":"ANG CHENG YUH","company":"Hardwaremise sdn Bhd","title":"Director","session":"19 May — Automation Forum Session A"},{"id":"19-43","num":43,"name":"David Wong","company":"SnT Global Logistics","title":"Founder","session":"19 May — Automation Forum Session A"},{"id":"19-44","num":44,"name":"Ng Kang Wan","company":"Y.S.P. Industries (M) Sdn Bhd","title":"Logistics Department Manager","session":"19 May — Automation Forum Session A"},{"id":"19-45","num":45,"name":"Cok King Tan","company":"YSP Industries Sdn. Bhd.","title":"Project Management Manager","session":"19 May — Automation Forum Session A"},{"id":"19-46","num":46,"name":"JOSLENE WONG XIN MING","company":"WIWYNN TECHNOLOGY SERVICE MALAYSIA","title":"MATERIAL MANAGEMENT INTERN","session":"19 May — Automation Forum Session A"},{"id":"19-48","num":48,"name":"Lau Wai Kit","company":"CJ Century","title":"Business Development Manager","session":"19 May — Automation Forum Session A"},{"id":"19-49","num":49,"name":"Jerry Lee","company":"Y.S.P. Industries (M) Sdn. Bhd.","title":"IT Department Manager","session":"19 May — Automation Forum Session A"},{"id":"19-50","num":50,"name":"Ivy Tan","company":"Y.S.P. Industries (M) Sdn. Bhd.","title":"IT Section Senior Manager","session":"19 May — Automation Forum Session A"},{"id":"19-51","num":51,"name":"Farid W Taufa","company":"Ceva Logistics","title":"Solution Design Head","session":"19 May — Automation Forum Session A"},{"id":"19-52","num":52,"name":"Lum Khai Sheng","company":"CEVA Logistics","title":"Business Development Manager","session":"19 May — Automation Forum Session A"},{"id":"19-53","num":53,"name":"NUR ADLIN ARIFAH BINTI MISNI","company":"Ceva Logistics","title":"Solution Design Executive","session":"19 May — Automation Forum Session A"},{"id":"19-54","num":54,"name":"Wen Hong Lee","company":"Royal Canin","title":"APAC S&OP+ lead","session":"19 May — Automation Forum Session A"},{"id":"19-55","num":55,"name":"Satish Kumar raguchandran","company":"Russell Taylors","title":"Director","session":"19 May — Automation Forum Session A"},{"id":"19-56","num":56,"name":"wang chan huei","company":"Greenpen Freight Services (M) Sdn Bhd","title":"senior general manager","session":"19 May — Automation Forum Session A"},{"id":"19-57","num":57,"name":"Ling sing yun","company":"Lam soon edible oils sdn Bhd","title":"Senior warehouse executive","session":"19 May — Automation Forum Session A"}],"20 May":[{"id":"20-2","num":2,"name":"wang chan huei","company":"Greenpen Freight Services (M) Sdn Bhd","title":"senior general manager","session":"20 May — Automation Forum Session B"},{"id":"20-11","num":11,"name":"TEH YEOW TEE","company":"Stirling International Logistics Sdn Bhd","title":"BD Director","session":"20 May — Automation Forum Session B"},{"id":"20-12","num":12,"name":"LAI KAH KIT","company":"DHL Supply Chain Malaysia","title":"Senior Manager Business Development","session":"20 May — Automation Forum Session B"},{"id":"20-13","num":13,"name":"MUHAMMAD FIRDAUS BIN ZURAIDI","company":"DHL Supply Chain","title":"Solutions Designer","session":"20 May — Automation Forum Session B"},{"id":"20-14","num":14,"name":"YEOH HAN TECK","company":"Lee Seng Tyre Service Sdn Bhd","title":"Head of supply chain","session":"20 May — Automation Forum Session B"},{"id":"20-15","num":15,"name":"VINCENT TEE","company":"P&P Textiles Sdn Bhd","title":"Head of Operation","session":"20 May — Automation Forum Session B"},{"id":"20-16","num":16,"name":"Desiree Ng","company":"DHL Supply Chain Malaysia","title":"Senior Manager, Business Development","session":"20 May — Automation Forum Session B"},{"id":"20-17","num":17,"name":"LIM PING HOOI","company":"Innologix","title":"Senior consultant","session":"20 May — Automation Forum Session B"},{"id":"20-18","num":18,"name":"John Toh","company":"GT-Max","title":"General manager","session":"20 May — Automation Forum Session B"},{"id":"20-19","num":19,"name":"Kent Loh","company":"ILM Logistics Sdn. Bhd.","title":"IT Senior Manager","session":"20 May — Automation Forum Session B"},{"id":"20-20","num":20,"name":"Sylvester Yong","company":"iLM","title":"Sales Manager","session":"20 May — Automation Forum Session B"},{"id":"20-21","num":21,"name":"Ding Feng Ian","company":"Global AI Logistics Sdn Bhd","title":"Director","session":"20 May — Automation Forum Session B"},{"id":"20-22","num":22,"name":"Patrick Wong","company":"DKSH","title":"Senior Manager","session":"20 May — Automation Forum Session B"},{"id":"20-23","num":23,"name":"Jiat Chan","company":"Motor Express Delivery Sdn Bhd","title":"Director","session":"20 May — Automation Forum Session B"},{"id":"20-24","num":24,"name":"Ahmad Zalif Ibrahim","company":"FM Global Logistics","title":"Operation Manager","session":"20 May — Automation Forum Session B"},{"id":"20-25","num":25,"name":"Freddie Lim","company":"TASCO Yusen Gold Cold Sdn Bhd","title":"Group CEO","session":"20 May — Automation Forum Session B"},{"id":"20-26","num":26,"name":"EDMUND WONG CHI WEI","company":"FM GLOBAL LOGISTICS (M) SDN BHD","title":"ASSISTANT MANAGER OF CUSTOMER SERVICE & INVENTORY","session":"20 May — Automation Forum Session B"},{"id":"20-27","num":27,"name":"Loh Tsu Ping","company":"Sri Ternak group of companies","title":"Advisor","session":"20 May — Automation Forum Session B"},{"id":"20-28","num":28,"name":"Choy Weng Hoe","company":"TASCO Yusen Gold Cold Sdn Bhd","title":"Chief Financial Officer","session":"20 May — Automation Forum Session B"},{"id":"20-29","num":29,"name":"Steve Tai","company":"TASCO Yusen Gold Cold Sdn Bhd","title":"Chief Operating Officer","session":"20 May — Automation Forum Session B"},{"id":"20-30","num":30,"name":"Suria Deva","company":"CJ Century","title":"Business Solution Manager","session":"20 May — Automation Forum Session B"},{"id":"20-31","num":31,"name":"Goh JW","company":"JR","title":"Manager","session":"20 May — Automation Forum Session B"},{"id":"20-32","num":32,"name":"Zukarnain Bin Hussein","company":"Total Logistic Services (M) Sdn.Bhd","title":"Deputy General Manager","session":"20 May — Automation Forum Session B"},{"id":"20-33","num":33,"name":"Nendrey Bin Nordin","company":"Total Logistic Services (M) Sdn.Bhd","title":"Manager","session":"20 May — Automation Forum Session B"},{"id":"20-34","num":34,"name":"Mohd Haffizi bin Kamarudin","company":"Total Logistic Services (M) Sdn.Bhd","title":"Asst. Manager","session":"20 May — Automation Forum Session B"},{"id":"20-35","num":35,"name":"Mohd Hakim Bin Hashim","company":"Total Logistic Services (M) Sdn.Bhd","title":"Manager","session":"20 May — Automation Forum Session B"},{"id":"20-36","num":36,"name":"Adiya Natasha Binti Azlan Shah","company":"Total Logistic Services (M) Sdn.Bhd","title":"Executive","session":"20 May — Automation Forum Session B"},{"id":"20-37","num":37,"name":"Nasri Hisham bin Mohd Yunus","company":"Total Logistic Services (M) Sdn.Bhd","title":"Logistic Expert","session":"20 May — Automation Forum Session B"},{"id":"20-38","num":38,"name":"Thineshwarran a/l Taharumalengam","company":"Panasonic Appliances Air-Conditioning Malaysia Sdn. Bhd.","title":"Warehouse Facilities Executive","session":"20 May — Automation Forum Session B"},{"id":"20-39","num":39,"name":"Tan Chun Wee","company":"GDEX","title":"Key Account Manager","session":"20 May — Automation Forum Session B"},{"id":"20-40","num":40,"name":"Kenneth Hoo","company":"Siemens Pte Ltd","title":"Sales Manager - Intralogistics Zone Asia Pacific","session":"20 May — Automation Forum Session B"},{"id":"20-41","num":41,"name":"BH Ong","company":"Dvends Tech Sdn Bhd","title":"Director","session":"20 May — Automation Forum Session B"},{"id":"20-42","num":42,"name":"Nadhra Fauzi","company":"Tresgo Sdn Bhd","title":"CEO","session":"20 May — Automation Forum Session B"},{"id":"20-43","num":43,"name":"Arvinder Kaur","company":"CCL PACIFIC","title":"Business Development Manager","session":"20 May — Automation Forum Session B"},{"id":"20-44","num":44,"name":"AMIRUL AFIQ FARHAN BIN TAMRIJAN","company":"ISOFIELD SDN BHD","title":"Warehouse Team Lead","session":"20 May — Automation Forum Session B"},{"id":"20-45","num":45,"name":"Chua BH","company":"Hong Leong Yamaha motor sdn bhd","title":"Senior manager","session":"20 May — Automation Forum Session B"},{"id":"20-46","num":46,"name":"Ronald Liew Hoo Chee","company":"Talke Logistics Malaysia Sdn Bhd","title":"Business Development Manager","session":"20 May — Automation Forum Session B"},{"id":"20-47","num":47,"name":"Hana Hasannudin","company":"Talke Logistics Malaysia Sdn Bhd","title":"Senior Business Development Manager","session":"20 May — Automation Forum Session B"},{"id":"20-48","num":48,"name":"LEE KAH KEI","company":"Wiwynn Technology Service Malaysia","title":"MATERIAL MANAGEMENT INTERN","session":"20 May — Automation Forum Session B"},{"id":"20-49","num":49,"name":"Wong Wei Wah","company":"Yinson Mobility Sdn Bhd","title":"Senior Business Development Manager","session":"20 May — Automation Forum Session B"},{"id":"20-50","num":50,"name":"Eric Koh Thong Joo","company":"Shimano Singapore Pte Ltd","title":"Senior Manager of Shipping, Warehouse & Distribution","session":"20 May — Automation Forum Session B"},{"id":"20-51","num":51,"name":"Eugene Koh","company":"Shimano Singapore Pte Ltd","title":"Director Supply Chain","session":"20 May — Automation Forum Session B"},{"id":"20-52","num":52,"name":"Tan Pei Chian","company":"Storiiu","title":"Operation Manager","session":"20 May — Automation Forum Session B"},{"id":"20-53","num":53,"name":"Chong Yew Seng","company":"Sun Trader Enterprise Sdn Bhd","title":"General Manager","session":"20 May — Automation Forum Session B"},{"id":"20-54","num":54,"name":"Tang Chin Yee","company":"Storiiu","title":"Corporate Manager","session":"20 May — Automation Forum Session B"},{"id":"20-55","num":55,"name":"Kee Hui Sin (Olivia)","company":"Global Ai Logistics Sdn Bhd","title":"Manager","session":"20 May — Automation Forum Session B"},{"id":"20-56","num":56,"name":"Mohamad Noorshafik bin Shudin","company":"Isofield Sdn. Bhd.","title":"Operations Manager","session":"20 May — Automation Forum Session B"},{"id":"20-57","num":57,"name":"ONG HOCK SOON","company":"FM GLOBAL LOGISTICS","title":"SENIOR GENERAL MANAGER","session":"20 May — Automation Forum Session B"},{"id":"20-58","num":58,"name":"Jenas Tan","company":"Delta Electronics Solutions Malaysia Sdn Bhd","title":"Industrial Automation Solutions Manager","session":"20 May — Automation Forum Session B"},{"id":"20-59","num":59,"name":"Edwyn Choo","company":"Toll Logistics","title":"Senior BD Manager","session":"20 May — Automation Forum Session B"},{"id":"20-60","num":60,"name":"Dayyan Tan Regen","company":"YUNYI TRANSPORTATION SDN BHD","title":"KEY ACCOUNT, MANAGER","session":"20 May — Automation Forum Session B"},{"id":"20-61","num":61,"name":"LIN KAI MIN","company":"POLYPLY INDUSTRIES SDN BHD","title":"MANAGING DIRECTOR","session":"20 May — Automation Forum Session B"},{"id":"20-62","num":62,"name":"CECI SOW","company":"TAIWAN CHAMBER OF COMMERCE AND INDUSTRY IN MALAYSIA","title":"DIRECTOR","session":"20 May — Automation Forum Session B"},{"id":"20-63","num":63,"name":"CSUM","company":"store n go sdn bhd","title":"GM - Operation","session":"20 May — Automation Forum Session B"}],"21 May":[{"id":"21-6","num":6,"name":"ENG PI XERN","company":"CIMC","title":"Senior Manager","session":"21 May — Site Tour"},{"id":"21-16","num":16,"name":"Terence Kuan","company":"Tuck Sun Logistics Sdn Bhd","title":"Warehouse General Manager","session":"21 May — Site Tour"},{"id":"21-29","num":29,"name":"Skylar Yeo","company":"Stylekorean MY Sdn Bhd","title":"Operation Manager","session":"21 May — Site Tour"},{"id":"21-32","num":32,"name":"Hafidzamzahry Othman","company":"AFM Fullfilment (M) Sdn Bhd","title":"Managing Director","session":"21 May — Site Tour"},{"id":"21-34","num":34,"name":"Hugo Chong VW","company":"BEES HUB & LOGISTICS","title":"Manager","session":"21 May — Site Tour"},{"id":"21-36","num":36,"name":"AbuG","company":"Aksara International Sdn Bhd","title":"Co-Founder","session":"21 May — Site Tour"},{"id":"21-37","num":37,"name":"Vincent chan","company":"Yst ewarehouse sdn bhd","title":"Business development manager","session":"21 May — Site Tour"},{"id":"21-38","num":38,"name":"Mervin Lim","company":"Hockchoon Group","title":"CEO","session":"21 May — Site Tour"},{"id":"21-39","num":39,"name":"Jeffery Lim","company":"Hockchoon Group","title":"COO","session":"21 May — Site Tour"},{"id":"21-40","num":40,"name":"Dato KC Wong","company":"Hockchoon Group","title":"Chairman","session":"21 May — Site Tour"},{"id":"21-41","num":41,"name":"Chong Poh Soon","company":"Stylekorean MY Sdn Bhd","title":"Sales Manager","session":"21 May — Site Tour"},{"id":"21-42","num":42,"name":"Foong Wooi Fatt","company":"Sunway Winstar Sdn Bhd","title":"General Manager","session":"21 May — Site Tour"},{"id":"21-43","num":43,"name":"David Lim","company":"Wing Tai Fashion Sdn Bhd","title":"Head, Business Service","session":"21 May — Site Tour"},{"id":"21-44","num":44,"name":"KK Kan","company":"Lazada","title":"Regional BD","session":"21 May — Site Tour"},{"id":"21-45","num":45,"name":"NORHIDAYAH BINTI BAI","company":"FM GLOBAL LOGISTICS (M) SDN BHD","title":"SENIOR MANAGER - WAREHOUSE & DISTRIBUTION","session":"21 May — Site Tour"},{"id":"21-46","num":46,"name":"Adrian Kueh Yuen Chan","company":"Bersatu Integrated Logistics Sdn Bhd","title":"East Malaysia Business Development Director","session":"21 May — Site Tour"},{"id":"21-47","num":47,"name":"Charmaine Leong","company":"Bersatu Integrated Logistics S/B","title":"Director","session":"21 May — Site Tour"},{"id":"21-48","num":48,"name":"AHMAD FARHAN BIN NASREZAM","company":"WG RESOURCES INTERNATIONAL SDN BHD","title":"KEY ACCOUNT MANAGER","session":"21 May — Site Tour"},{"id":"21-49","num":49,"name":"Chong Gwo Feng","company":"Ms Accessories enterprise","title":"Supply Chain and Finance Manager","session":"21 May — Site Tour"},{"id":"21-50","num":50,"name":"Liew Sze","company":"Ms Accessories Enterprise","title":"Procurement manager","session":"21 May — Site Tour"},{"id":"21-51","num":51,"name":"Tan Yeh xin","company":"Kukup guan seng sdn bhd","title":"Director","session":"21 May — Site Tour"},{"id":"21-52","num":52,"name":"TAN GER LIAN","company":"ACTIVSENSE ASIA SDN BHD","title":"ENGINEER","session":"21 May — Site Tour"},{"id":"21-53","num":53,"name":"Henry Lim","company":"ETA World Group Bhd","title":"Asst. Project Director","session":"21 May — Site Tour"},{"id":"21-54","num":54,"name":"Tan Chen Heong","company":"GD Express sdn bhd","title":"Key account manager","session":"21 May — Site Tour"},{"id":"21-55","num":55,"name":"David Tan","company":"GDEX","title":"Vice President, Business","session":"21 May — Site Tour"},{"id":"21-56","num":56,"name":"DAPHNE LEOQ","company":"FM GLOBAL LOGISTICS","title":"ASSISTANT GENERAL MANAGER","session":"21 May — Site Tour"},{"id":"21-57","num":57,"name":"DEAN VUN","company":"FM GLOBAL LOGISTICS","title":"SENIOR MANAGER MIS/IT","session":"21 May — Site Tour"},{"id":"21-58","num":58,"name":"Starweb Lee","company":"Starweb Global Resources","title":"Manager","session":"21 May — Site Tour"},{"id":"21-59","num":59,"name":"Oon Ooi Meng","company":"Asia Intercity","title":"Operation Manager","session":"21 May — Site Tour"},{"id":"21-60","num":60,"name":"Anson Ang","company":"AIL Global Sdn Bhd","title":"Manager","session":"21 May — Site Tour"},{"id":"21-61","num":61,"name":"Tricia Lim","company":"TTS Sdn Bhd","title":"MD","session":"21 May — Site Tour"},{"id":"21-62","num":62,"name":"Andrew Ong","company":"Shingen Sdn Bhd","title":"General manager","session":"21 May — Site Tour"},{"id":"21-63","num":63,"name":"George Sia","company":"Actmax Holdings Sdn Bhd","title":"General Engineer","session":"21 May — Site Tour"},{"id":"21-64","num":64,"name":"Patrick Toh Lee Keat","company":"Central Forwarding Agency","title":"Commercial Manager","session":"21 May — Site Tour"},{"id":"21-65","num":65,"name":"Low Min Yon","company":"Boon Meng Electrical Sdn Bhd","title":"Marketing Director","session":"21 May — Site Tour"},{"id":"21-66","num":66,"name":"Wesley tan","company":"Aqina farm","title":"Director","session":"21 May — Site Tour"},{"id":"21-67","num":67,"name":"YONG GUAN HUEI","company":"BIG LOGISTIC SDN BHD","title":"SENIOR MANAGER - NEW BUSINESS DEVELOPMENT","session":"21 May — Site Tour"},{"id":"21-68","num":68,"name":"Sue Lew","company":"Coolblog","title":"CEO","session":"21 May — Site Tour"},{"id":"21-69","num":69,"name":"Shirlyn Chong","company":"SC beauty services","title":"Coo","session":"21 May — Site Tour"},{"id":"21-70","num":70,"name":"Lam","company":"ETH sdn bhd","title":"marketing executive","session":"21 May — Site Tour"},{"id":"21-71","num":71,"name":"LAW YEUN CHING","company":"Reevex Hub Sdn Bhd","title":"Managing director","session":"21 May — Site Tour"},{"id":"21-72","num":72,"name":"SIVASHANKAR A/L GANESON","company":"SLNG","title":"General Manager","session":"21 May — Site Tour"},{"id":"21-73","num":73,"name":"Ananda Prakash","company":"YSP Industries","title":"Facility Director","session":"21 May — Site Tour"},{"id":"21-74","num":74,"name":"Fabian Tan","company":"Star Grocer Sdn Bhd","title":"Managing Director","session":"21 May — Site Tour"},{"id":"21-75","num":75,"name":"Tony Lim","company":"Whole Foods Mart Sdn Bhd","title":"Director","session":"21 May — Site Tour"},{"id":"21-76","num":76,"name":"David Teh","company":"Hong Leong Bank","title":"Industry Lead - Logistics and Warehousing","session":"21 May — Site Tour"},{"id":"21-77","num":77,"name":"SK Ng","company":"Xpack Sdn Bhd","title":"General Manager","session":"21 May — Site Tour"},{"id":"21-78","num":78,"name":"Dato Seri Wong Siew Hai","company":"Malaysia Semiconductor Industry Association (MSIA)","title":"President","session":"21 May — Site Tour"},{"id":"21-79","num":79,"name":"Shahril Fitri Bin Mustapha","company":"DOE Industries Sdn Bhd","title":"Chief Operating Officer","session":"21 May — Site Tour"}],"22 May":[{"id":"22-21","num":21,"name":"Ling sing yun","company":"Lam soon edible oils sdn Bhd","title":"Senior warehouse executive","session":"22 May — Site Tour"},{"id":"22-25","num":25,"name":"Betty","company":"BITT LADY ENTERPISE","title":"Manager","session":"22 May — Site Tour"},{"id":"22-44","num":44,"name":"HAH SIEW TENG","company":"Q fits global Sdn Bhd","title":"Manager","session":"22 May — Site Tour"},{"id":"22-62","num":62,"name":"Raja Muhamad Yusufi","company":"Nichirei Logistic Malaysia","title":"Commercial Manager","session":"22 May — Site Tour"},{"id":"22-63","num":63,"name":"Muhammad Ashraf","company":"Selangor Health Department","title":"Senior Assistant Director of Pharmacy","session":"22 May — Site Tour"},{"id":"22-64","num":64,"name":"Charles Ewe","company":"EPT logistics sdn bhd","title":"Director","session":"22 May — Site Tour"},{"id":"22-65","num":65,"name":"Chye Chee Keong","company":"TR fastenings","title":"Store executive","session":"22 May — Site Tour"},{"id":"22-66","num":66,"name":"Soh Ming Ming","company":"TR Fastenings","title":"Supply Chain Manager","session":"22 May — Site Tour"},{"id":"22-67","num":67,"name":"Malik Murad Ali","company":"Mydin Mohammed Holdings Berhad","title":"IT Director","session":"22 May — Site Tour"},{"id":"22-68","num":68,"name":"Thong Wei Xuen","company":"PMT distribution (m) sdn bhd","title":"Director","session":"22 May — Site Tour"},{"id":"22-69","num":69,"name":"HO MUN YAU","company":"PARAMOUNT INDUSTRIAL GROUP SDN BHD","title":"DIRECTOR","session":"22 May — Site Tour"},{"id":"22-70","num":70,"name":"MUHILAN A/L MURALI","company":"CJ CENTURY LOGISTICS SDN BHD","title":"Assistant Business Development Manager","session":"22 May — Site Tour"},{"id":"22-71","num":71,"name":"Cheah Gek Eng","company":"Y.S.P Industries (M) Sdn. Bhd.","title":"Head Of Supply Chain Office","session":"22 May — Site Tour"},{"id":"22-72","num":72,"name":"Jeffrey Tan","company":"Khai Shen Trading Sdn Bhd","title":"Managing Director","session":"22 May — Site Tour"},{"id":"22-73","num":73,"name":"Luke Long","company":"Master Intelligent Equipment S/B","title":"GM","session":"22 May — Site Tour"},{"id":"22-74","num":74,"name":"Siti Rabiah Abdullah","company":"Kara Marketing Sdn Bhd","title":"Supply Chain Manager","session":"22 May — Site Tour"},{"id":"22-75","num":75,"name":"Raymond Kok","company":"Kara Marketing Sdn Bhd","title":"Head of Supply Chain","session":"22 May — Site Tour"},{"id":"22-76","num":76,"name":"Monica Yong","company":"Delima link Sdn Bhd","title":"Sales director","session":"22 May — Site Tour"},{"id":"22-77","num":77,"name":"Gina Yew Swan Jing","company":"SF Global Express (M) Sdn Bhd","title":"Manager","session":"22 May — Site Tour"},{"id":"22-78","num":78,"name":"Alan Tan","company":"Transways Logistics SB","title":"CEO","session":"22 May — Site Tour"},{"id":"22-79","num":79,"name":"Dilip Krishnan","company":"Ikea Supply Malaysia Sdn Bhd","title":"IT Infrastructure and Automation Specialist","session":"22 May — Site Tour"},{"id":"22-80","num":80,"name":"Daryl Chin Zhe Jin","company":"RPG Commerce","title":"Business Operations Manager","session":"22 May — Site Tour"},{"id":"22-81","num":81,"name":"CSUM","company":"QFIT SDN BHD","title":"GM - Operation","session":"22 May — Site Tour"},{"id":"22-82","num":82,"name":"Chew soon ee","company":"Gdexpress Sdn bhd","title":"Key account manager","session":"22 May — Site Tour"},{"id":"22-83","num":83,"name":"Shane","company":"Toshiba Tec Malaysia","title":"Manager","session":"22 May — Site Tour"},{"id":"22-84","num":84,"name":"LOH POH JIAN","company":"Tehmag foods corporation SDN Bhd","title":"Purchasing manager","session":"22 May — Site Tour"},{"id":"22-85","num":85,"name":"Bernard Tan","company":"Aintai","title":"Director","session":"22 May — Site Tour"},{"id":"22-86","num":86,"name":"Ong li li","company":"Topaz industries","title":"Manager","session":"22 May — Site Tour"},{"id":"22-87","num":87,"name":"Kelvin Teng","company":"LP Logistics Plus Sdn Bhd","title":"Director","session":"22 May — Site Tour"},{"id":"22-88","num":88,"name":"Dhruv Ashok","company":"Udani Carpets sdn Bhd","title":"Director","session":"22 May — Site Tour"},{"id":"22-89","num":89,"name":"Govind Manoharen","company":"ARAMEX Malaysia","title":"Regional Procurement Head - Asia","session":"22 May — Site Tour"},{"id":"22-90","num":90,"name":"Huang Kai Lin","company":"Wellcall Hose","title":"General Manager","session":"22 May — Site Tour"},{"id":"22-91","num":91,"name":"lee horng yih","company":"Swancor Ind(M) Sdn.Bhd.","title":"Principle Engineer","session":"22 May — Site Tour"},{"id":"22-92","num":92,"name":"Muhammad Masoom","company":"Emirates Supply Chain Services","title":"Assistant Manager warehouse","session":"22 May — Site Tour"},{"id":"22-93","num":93,"name":"Hew SJ","company":"Modern Material Enterprises (M) S/B","title":"Director","session":"22 May — Site Tour"},{"id":"22-94","num":94,"name":"Parvinder Kaur","company":"Ideahouse Corporation Sdn Bhd","title":"General Manager","session":"22 May — Site Tour"},{"id":"22-95","num":95,"name":"Renyou Sia","company":"HiFleet","title":"Regional Manager","session":"22 May — Site Tour"},{"id":"22-96","num":96,"name":"Yvonne Chun","company":"AGLS (M) Sdn Bhd","title":"Business Development Manager","session":"22 May — Site Tour"},{"id":"22-97","num":97,"name":"Dinesh Naidu Kisnan","company":"AGLS (M) Sdn Bhd","title":"Director","session":"22 May — Site Tour"},{"id":"22-98","num":98,"name":"LeePing","company":"First win","title":"Manager","session":"22 May — Site Tour"},{"id":"22-99","num":99,"name":"Putri Zalika Jayusman","company":"CCI France Malaysia","title":"Head of Bilateral Trade & Business Support","session":"22 May — Site Tour"},{"id":"22-100","num":100,"name":"Tiew Poh Leng","company":"Tehmag Foods Corporation Sdn Bhd","title":"Purchasing","session":"22 May — Site Tour"},{"id":"22-101","num":101,"name":"Nick Tan","company":"Setago Jasa Sdn Bhd","title":"Director","session":"22 May — Site Tour"},{"id":"22-102","num":102,"name":"Peter Loo Bee Kiat","company":"Eco Global Logistics Sdn Bhd","title":"Business Development Division","session":"22 May — Site Tour"},{"id":"22-103","num":103,"name":"Aw Yong Ren Yong","company":"Eco Global Logistics Sdn Bhd","title":"Business Development Division","session":"22 May — Site Tour"},{"id":"22-104","num":104,"name":"Hafidzamzahry Bin Othman","company":"AFM Fulfillment (M) Sdn Bhd","title":"Managing Director","session":"22 May — Site Tour"},{"id":"22-105","num":105,"name":"Noel Wallace","company":"Colgate Palmolive","title":"CEO and President","session":"22 May — Site Tour"}],"Partners":[{"id":"P-77","num":77,"name":"Ice Hong","company":"Shanghai Quicktron Automation Technology Co., Ltd.","title":"China MKT Head","session":"Partners"},{"id":"P-78","num":78,"name":"楊欣蓉","company":"QUICKTRON","title":"Sales Manager","session":"Partners"},{"id":"P-79","num":79,"name":"Iris Ren","company":"Shanghai Quicktron Automation Technology Co., Ltd.","title":"Global Head of Marketing and Overseas Channel Development","session":"Partners"},{"id":"P-141","num":141,"name":"Zhao Yue","company":"dematic","title":"Senior Sales Manager","session":"Partners"},{"id":"P-142","num":142,"name":"Cindy Huang","company":"dematic","title":"Overseas Market Business Director","session":"Partners"},{"id":"P-154","num":154,"name":"Sky Lee","company":"Dematic Malaysia","title":"Regional Sales Lead, Asia","session":"Partners"},{"id":"P-155","num":155,"name":"Terrence Chan","company":"Dematic Pte Ltd","title":"Regional Sales Lead, Asia","session":"Partners"},{"id":"P-179","num":179,"name":"Mao Heng Sun","company":"Dematic Pte Ltd","title":"Marketing Manager, Asia","session":"Partners"},{"id":"P-193","num":193,"name":"Tan Hui Shen","company":"Dematic","title":"Sales Manager","session":"Partners"},{"id":"P-196","num":196,"name":"Mao Heng Sun","company":"Dematic Pte Ltd","title":"Marketing Manager, Asia","session":"Partners"}]};
+
+// ═══════════════════════════════════════════════════════
+// CONFIG & STATE
+// ═══════════════════════════════════════════════════════
+const DAY_KEYS   = ['19 May','20 May','21 May','22 May','Partners'];
+const DAY_LABELS = ['19 May','20 May','21 May','22 May','Partners'];
+
+let SCRIPT_URL  = localStorage.getItem('omega_script_url') || '';
+let DEVICE_NAME = localStorage.getItem('omega_device_name') || 'Scanner';
+
+// Build flat lookup
+const guestMap = {};
+DAY_KEYS.forEach(day => LOCAL_GUESTS[day].forEach(g => { guestMap[g.id] = g; }));
+
+// Local check-in state (mirrors Sheet, used for instant UI)
+const localState = {}; // id → {checked_in, time}
+function loadLocalState() {
+  try { const s = localStorage.getItem('omega_live_state'); if(s) Object.assign(localState, JSON.parse(s)); } catch(e){}
+}
+function saveLocalState() {
+  try { localStorage.setItem('omega_live_state', JSON.stringify(localState)); } catch(e){}
+}
+
+// Offline queue
+let offlineQueue = [];
+function loadQueue() { try { offlineQueue = JSON.parse(localStorage.getItem('omega_queue')||'[]'); } catch(e){ offlineQueue=[]; } }
+function saveQueue() { try { localStorage.setItem('omega_queue', JSON.stringify(offlineQueue)); } catch(e){} }
+
+let currentDay    = '19 May';
+let currentFilter = '';
+let selectedGuest = null;
+let scanActive    = false;
+let videoStream   = null;
+let scanInterval  = null;
+let statusPollInterval = null;
+
+// ═══════════════════════════════════════════════════════
+// SETUP
+// ═══════════════════════════════════════════════════════
+function testConnection() {
+  const url   = document.getElementById('script-url-input').value.trim();
+  const dev   = document.getElementById('device-name-input').value.trim() || 'Scanner';
+  const status = document.getElementById('connection-status');
+
+  if (!url || !url.startsWith('https://script.google.com')) {
+    status.className = 'err';
+    status.textContent = '✗ Invalid URL — must start with https://script.google.com';
+    return;
+  }
+
+  status.className = 'loading';
+  status.textContent = '⏳ Testing connection…';
+
+  fetch(`${url}?action=status`)
+    .then(r => r.json())
+    .then(data => {
+      if (data.success) {
+        SCRIPT_URL  = url;
+        DEVICE_NAME = dev;
+        localStorage.setItem('omega_script_url', url);
+        localStorage.setItem('omega_device_name', dev);
+        status.className = 'ok';
+        status.textContent = '✓ Connected! Loading app…';
+        setTimeout(launchApp, 800);
+      } else {
+        status.className = 'err';
+        status.textContent = '✗ Script returned error. Check deployment settings.';
+      }
+    })
+    .catch(() => {
+      status.className = 'err';
+      status.textContent = '✗ Cannot reach script. Check URL and that access is set to Anyone.';
+    });
+}
+
+function launchApp() {
+  document.getElementById('setup-screen').classList.add('hidden');
+  document.getElementById('device-label').textContent = DEVICE_NAME;
+  loadLocalState();
+  loadQueue();
+  buildTabs();
+  renderList();
+  fetchLiveStatus();
+  statusPollInterval = setInterval(fetchLiveStatus, 15000); // poll every 15s
+  flushQueue();
+}
+
+// Auto-launch if URL already saved
+window.addEventListener('load', () => {
+  if (SCRIPT_URL) {
+    document.getElementById('script-url-input').value = SCRIPT_URL;
+    document.getElementById('device-name-input').value = DEVICE_NAME;
+    launchApp();
+  }
+});
+
+// ═══════════════════════════════════════════════════════
+// API CALLS
+// ═══════════════════════════════════════════════════════
+async function callScript(params) {
+  const url = SCRIPT_URL + '?' + new URLSearchParams(params).toString();
+  const r = await fetch(url);
+  return r.json();
+}
+
+async function fetchLiveStatus() {
+  try {
+    const data = await callScript({ action: 'status' });
+    if (data.success) {
+      // Sync live counts to local state display
+      updateHeaderFromStatus(data.counts);
+      document.getElementById('offline-banner').classList.remove('show');
+    }
+  } catch(e) {
+    document.getElementById('offline-banner').classList.add('show');
+  }
+}
+
+function updateHeaderFromStatus(counts) {
+  const day = counts[currentDay] || { total: 0, checkedIn: 0 };
+  document.getElementById('hdr-count').textContent = `${day.checkedIn}/${day.total} today`;
+  buildTabs(counts);
+}
+
+async function flushQueue() {
+  if (!offlineQueue.length || !SCRIPT_URL) return;
+  const item = offlineQueue[0];
+  try {
+    const data = await callScript({ action: 'checkin', id: item.id, device: DEVICE_NAME });
+    if (data.success) {
+      offlineQueue.shift();
+      saveQueue();
+      flushQueue();
+    }
+  } catch(e) {}
+}
+
+// ═══════════════════════════════════════════════════════
+// TABS
+// ═══════════════════════════════════════════════════════
+function buildTabs(liveCounts) {
+  const el = document.getElementById('tabs');
+  el.innerHTML = '';
+  DAY_KEYS.forEach((day, i) => {
+    const guests = LOCAL_GUESTS[day];
+    const checkedLocally = guests.filter(g => localState[g.id]?.checked_in).length;
+    const liveCount = liveCounts ? (liveCounts[day]?.checkedIn ?? checkedLocally) : checkedLocally;
+    const tab = document.createElement('div');
+    tab.className = 'tab' + (day === currentDay ? ' active' : '');
+    tab.innerHTML = `${DAY_LABELS[i]} <span class="badge">${liveCount}/${guests.length}</span>`;
+    tab.onclick = () => { currentDay = day; currentFilter = ''; document.getElementById('search-input').value=''; buildTabs(liveCounts); renderList(); };
+    el.appendChild(tab);
+  });
+}
+
+// ═══════════════════════════════════════════════════════
+// GUEST LIST
+// ═══════════════════════════════════════════════════════
+function renderList() {
+  const list = document.getElementById('guest-list');
+  const guests = LOCAL_GUESTS[currentDay];
+  const q = currentFilter.toLowerCase();
+  const filtered = q ? guests.filter(g => g.name.toLowerCase().includes(q) || g.company.toLowerCase().includes(q)) : guests;
+
+  if (!filtered.length) { list.innerHTML = '<div class="empty-state">No guests found</div>'; return; }
+
+  list.innerHTML = filtered.map(g => {
+    const state = localState[g.id];
+    const checked = state?.checked_in;
+    const time = state?.time || '';
+    return `<div class="guest-row ${checked?'checked':''}" onclick="openModal('${g.id}')">
+      <div class="guest-num">${g.num}</div>
+      <div class="guest-info">
+        <div class="guest-name">${g.name}</div>
+        <div class="guest-company">${g.company}</div>
+        ${time ? `<div class="guest-time">✓ ${time}</div>` : ''}
+      </div>
+      <div class="guest-check">${checked?'✓':''}</div>
+    </div>`;
+  }).join('');
+}
+
+function filterList(val) { currentFilter = val; renderList(); }
+
+// ═══════════════════════════════════════════════════════
+// MODAL (manual tap check-in)
+// ═══════════════════════════════════════════════════════
+function openModal(id) {
+  const g = guestMap[id];
+  if (!g) return;
+  selectedGuest = g;
+  const state = localState[id];
+  const checked = state?.checked_in;
+
+  document.getElementById('m-name').textContent    = g.name;
+  document.getElementById('m-company').textContent = g.company;
+  document.getElementById('m-title').textContent   = g.title;
+  document.getElementById('m-session').textContent = g.session;
+  document.getElementById('m-id').textContent      = `ID: ${g.id}`;
+
+  const btn = document.getElementById('m-btn');
+  btn.textContent  = checked ? '↩ Undo Check-In' : '✓ Check In';
+  btn.className    = checked ? 'btn-confirm undo' : 'btn-confirm';
+
+  document.getElementById('modal-overlay').classList.add('open');
+}
+
+function confirmModal() {
+  if (!selectedGuest) return;
+  const id = selectedGuest.id;
+  const wasChecked = localState[id]?.checked_in;
+  closeModal();
+
+  if (wasChecked) {
+    // Undo
+    localState[id] = { checked_in: false, time: '' };
+    saveLocalState();
+    renderList();
+    buildTabs();
+    callScript({ action: 'undo', id }).catch(()=>{});
+  } else {
+    processCheckIn(id, true);
+  }
+}
+
+function closeModal(e) {
+  if (e && e.target !== document.getElementById('modal-overlay')) return;
+  document.getElementById('modal-overlay').classList.remove('open');
+  selectedGuest = null;
+}
+
+// ═══════════════════════════════════════════════════════
+// CHECK-IN LOGIC
+// ═══════════════════════════════════════════════════════
+async function processCheckIn(id, fromManual) {
+  const g = guestMap[id];
+  const toast = document.getElementById('toast');
+
+  if (!g) {
+    showToast('error', '⚠ Not Found', `ID: ${id}`, '', '');
+    return;
+  }
+
+  if (localState[id]?.checked_in) {
+    showToast('already', '⚡ Already Checked In', g.name, g.company, g.session);
+    return;
+  }
+
+  // Optimistic local update
+  const now = new Date();
+  const timeStr = now.toLocaleTimeString('en-MY', { hour:'2-digit', minute:'2-digit' });
+  localState[id] = { checked_in: true, time: timeStr };
+  saveLocalState();
+
+  // Switch tab if needed
+  const guestDay = DAY_KEYS.find(d => LOCAL_GUESTS[d].some(g2 => g2.id === id));
+  if (guestDay && guestDay !== currentDay && !fromManual) {
+    currentDay = guestDay;
+  }
+  buildTabs();
+  renderList();
+  showToast('success', '✓ Checked In', g.name, g.company, g.session);
+  if (navigator.vibrate) navigator.vibrate(60);
+
+  // Call Sheet
+  try {
+    await callScript({ action: 'checkin', id, device: DEVICE_NAME });
+  } catch(e) {
+    // Queue for offline sync
+    offlineQueue.push({ id, time: timeStr });
+    saveQueue();
+    document.getElementById('offline-banner').classList.add('show');
+  }
+}
+
+function showToast(type, status, name, company, session) {
+  const toast = document.getElementById('toast');
+  toast.className = type;
+  toast.style.display = 'block';
+  toast.innerHTML = `
+    <div class="t-status">${status}</div>
+    <div class="t-name">${name}</div>
+    ${company ? `<div class="t-company">${company}</div>` : ''}
+    ${session ? `<div class="t-session">${session}</div>` : ''}`;
+  clearTimeout(showToast._timer);
+  showToast._timer = setTimeout(() => { toast.style.display = 'none'; }, 4500);
+}
+
+// ═══════════════════════════════════════════════════════
+// QR SCANNER
+// ═══════════════════════════════════════════════════════
+async function toggleCamera() {
+  if (scanActive) { closeCamera(); return; }
+  try {
+    videoStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width:{ideal:1280}, height:{ideal:720} } });
+    document.getElementById('video').srcObject = videoStream;
+    document.getElementById('camera-wrap').classList.add('active');
+    const btn = document.getElementById('scan-btn');
+    btn.textContent = '✕ Stop Scanning';
+    btn.classList.add('scanning');
+    scanActive = true;
+    startScan();
+  } catch(e) { alert('Camera access denied. Allow camera permission and retry.'); }
+}
+
+function startScan() {
+  const video  = document.getElementById('video');
+  const canvas = document.getElementById('canvas');
+  const ctx    = canvas.getContext('2d');
+  scanInterval = setInterval(() => {
+    if (video.readyState !== video.HAVE_ENOUGH_DATA) return;
+    canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const img  = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const code = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
+    if (code) handleScan(code.data);
+  }, 200);
+}
+
+function closeCamera() {
+  if (videoStream) videoStream.getTracks().forEach(t => t.stop());
+  if (scanInterval) clearInterval(scanInterval);
+  document.getElementById('camera-wrap').classList.remove('active');
+  const btn = document.getElementById('scan-btn');
+  btn.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3M17 17h3v3M14 20h3"/></svg> Scan QR Code`;
+  btn.classList.remove('scanning');
+  scanActive = false; videoStream = null; scanInterval = null;
+}
+
+function handleScan(data) {
+  if (handleScan._last === data && Date.now() - handleScan._t < 2500) return;
+  handleScan._last = data; handleScan._t = Date.now();
+  processCheckIn(data, false);
+}
+</script>
+</body>
+</html>
